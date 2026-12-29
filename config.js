@@ -1,0 +1,1 @@
+window.APP_CONFIG = { GAS_URL: 'https://script.google.com/macros/s/AKfycbzja2QnEYfwtb6LmvXIpL-YCBW-qt_T70NaCIHx_UHxRLRxxpOMqUQDoQoy720EOQU/exec' };
