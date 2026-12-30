@@ -62,7 +62,7 @@ TEKAN.buangantre = function (b) { yakin('Hapus data ini?', 'Data ini belum masuk
 TEKAN.isialasan = function (b) { var x = Antre.l.filter(function (a) { return a.idHp === b.dataset.id; })[0]; dialog({ judul: 'Alasan di luar radius', isi: isian('Kenapa absen dari lokasi ini?', 'alasan', '', { panjang: true }), tombol: [{ teks: 'Kirim', kelas: 'utama', klik: function (f, tutup) { if (!f.alasan) return toast('Alasan wajib diisi.', true); x.p.alasan = f.alasan; x.galat = ''; tutup(); Antre.kirim(true); App.segarkan(); } }] }); };
 
 /* ---------- beranda tugas ---------- */
-LAYAR.tugas = { perlu: [['app.awal', {}], ['hp.data', {}]], detak: 30000, isi: function () {
+LAYAR.tugas = { perlu: [['app.awal', {}], ['hp.data', {}]], isi: function () {
   var k = Tugas.kini(), s = k.s, z = App.pt.zona, j = +lokal(Jam.kini(), z).slice(11, 13), sapa = j < 11 ? 'Selamat pagi' : j < 15 ? 'Selamat siang' : j < 19 ? 'Selamat sore' : 'Selamat malam', nb = belumBaca();
   var atas = '<section class="hero pandang">' + pemandangan(k.maju, s && s.moda) + '<div class="atas"><div><p>' + sapa + ', ' + e(App.saya.nama.split(' ')[0]) + '</p><p class="rambu jamnya" data-jam="' + z + '">' + jamF(Jam.kini(), z) + ' <small style="font-size:18px">' + z + '</small></p></div><div class="baris">' + (App.pemantau ? '<button class="bulat" data-aksi="mode" aria-label="Buka dashboard">' + ikon('grafik') + '</button>' : '') + '<button class="bulat" data-aksi="buka" data-v="notif" aria-label="Notifikasi, ' + nb + ' belum dibaca">' + ikon('lonceng') + (nb ? '<i>' + nb + '</i>' : '') + '</button></div></div></section>';
   var isi = '';

@@ -33,14 +33,15 @@ var JENIS = { MASUK: 'Check-in', PULANG: 'Check-out', TIBA: 'Tiba', BERANGKAT: '
 var PERAN = { KARYAWAN: 'Karyawan', DRIVER: 'Driver', ATASAN: 'Atasan', FINANCE: 'Finance', ADMIN: 'Admin (HRD)', SUPER: 'Super Admin' };
 
 /* ---------- toast, bilah muat, dialog ---------- */
-function toast(t, salah) { var d = document.createElement('div'); d.textContent = t; if (salah) d.className = 'salah'; $('#toast').appendChild(d); setTimeout(function () { d.remove(); }, salah ? 5500 : 3200); }
+function toast(t, salah) { var d = document.createElement('div'); d.textContent = t; if (salah) d.className = 'salah'; var k = $('#toast'); k.appendChild(d); if (k.showPopover) try { k.popover = 'manual'; if (k.matches(':popover-open')) k.hidePopover(); k.showPopover(); } catch (x) { /* browser lama: tampil biasa */ }   // supaya tetap di atas dialog
+  setTimeout(function () { d.remove(); }, salah ? 5500 : 3200); }
 var Muat = { n: 0, mulai: function () { this.n++; $('#muat').classList.add('jalan'); }, selesai: function () { this.n = Math.max(0, this.n - 1); if (!this.n) $('#muat').classList.remove('jalan'); } };
 /** dialog({ judul, isi(html), tombol: [{ teks, kelas, klik(form, tutup) }], lebar, siap(el) }) */
 function dialog(o) {
   var d = document.createElement('dialog'); if (o.lebar) d.className = 'lebar';
   d.innerHTML = '<div class="kepala"><h2>' + e(o.judul) + '</h2><button class="btn polos ikon" data-tutup aria-label="Tutup">' + ikon('silang') + '</button></div><form class="badan" novalidate>' + o.isi + '</form>' + (o.tombol ? '<div class="kaki"></div>' : '');
   document.body.appendChild(d); var f = $('form', d), tutup = function () { if (d.open) d.close(); }, utama;
-  d.addEventListener('close', function () { d.remove(); if (o.selesai) o.selesai(); }); $('[data-tutup]', d).onclick = tutup;
+  d.addEventListener('close', function () { d.remove(); if (o.selesai) o.selesai(); App.susulan(); }); $('[data-tutup]', d).onclick = tutup;
   (o.tombol || []).forEach(function (t) {
     var b = document.createElement('button'); b.type = 'button'; b.className = 'btn ' + (t.kelas || ''); b.textContent = t.teks; $('.kaki', d).appendChild(b);
     b.onclick = function () { if (!t.klik) return tutup(); var r = t.klik(ambilIsian(f), tutup, f); if (r && r.then) { b.disabled = true; r.then(tutup, function (x) { b.disabled = false; tandai(f, x); }); } }; if (/utama|bahaya/.test(t.kelas)) utama = b;
@@ -74,7 +75,7 @@ var API = {
   },
   _kirim: function (req, o, coba) {
     var self = this;
-    return this._jalur(req).then(function (r) {
+    return this._jalur(req, o).then(function (r) {
       if (!r.ok && r.error && r.error.kode === 'SIBUK' && coba < 3) return jeda(600 * (coba + 1) + Math.random() * 500).then(function () { return self._kirim(req, o, coba + 1); }); return r;
     }, function () {
       if (o.ulang && coba < 2 && navigator.onLine !== false) return jeda(700 * (coba + 1)).then(function () { return self._kirim(req, o, coba + 1); });
@@ -82,10 +83,10 @@ var API = {
     });
   },
   /** Satu-satunya tempat yang tahu alamat server. Pindah ke Supabase cukup ganti fungsi ini atau alamatnya. */
-  _jalur: function (req) {
+  _jalur: function (req, o) {
     if (SIMULASI) return SIMULASI.kirim(req);
     if (!CFG.GAS_URL) return Promise.resolve({ ok: false, error: { kode: 'SETELAN', pesan: 'Alamat server belum diisi di config.js.' } });
-    var c = new AbortController(), b = setTimeout(function () { c.abort(); }, 45000);
+    var c = new AbortController(), b = setTimeout(function () { c.abort(); }, (o && o.batas) || 45000);
     return fetch(CFG.GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(req), redirect: 'follow', signal: c.signal }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).finally(function () { clearTimeout(b); });
   },
   simpanToken: function (t) { this.token = t; tulis('token', t || null); }
@@ -96,9 +97,9 @@ var _tk; function kuras() { clearTimeout(_tk); _tk = setTimeout(function () { AP
 var Data = {
   c: {}, jalan: {}, epoch: 0, antre: null,
   kunci: function (a, p) { return a + '|' + JSON.stringify(p || {}); },
-  /** Isi cache langsung dikembalikan. Kalau sudah lewat 30 detik, diperbarui diam-diam lalu layar digambar ulang bila berubah. */
+  /** Isi cache langsung dikembalikan. Kalau sudah lewat 1 menit atau ditandai basi oleh Denyut, diperbarui diam-diam lalu layar digambar ulang bila berubah. */
   ambil: function (a, p, baru) {
-    var k = this.kunci(a, p), x = this.c[k]; if (x && !baru) { if (x.basi || Date.now() - x.t > 30000) this._ambil(a, p, k, true).catch(function () {}); return Promise.resolve(x.d); } return this._ambil(a, baru ? Object.assign({ _baru: Date.now() }, p) : p, k, false);
+    var k = this.kunci(a, p), x = this.c[k]; if (x && !baru) { if (x.basi || Date.now() - x.t > 60000) this._ambil(a, p, k, true).catch(function () {}); return Promise.resolve(x.d); } return this._ambil(a, baru ? Object.assign({ _baru: Date.now() }, p) : p, k, false);
   },
   intip: function (a, p) { return (this.c[this.kunci(a, p)] || {}).d; },
   _ambil: function (a, p, k, latar) {
@@ -109,7 +110,7 @@ var Data = {
   _kuras: function () {                                                     // baca yang diminta bersamaan digabung jadi satu panggilan
     var q = this.antre; this.antre = null; var diam = q.every(function (j) { return j.diam; });
     if (q.length === 1) return void API.panggil(q[0].a, q[0].p, { diam: diam, ulang: true }).then(q[0].ok, q[0].tidak);
-    API.panggil('batch', { calls: q.map(function (j) { return { action: j.a, payload: j.p }; }) }, { diam: diam, ulang: true }).then(function (h) { q.forEach(function (j, i) { var r = h[i] || {}; if (r.ok) j.ok(r.data); else { var g = r.error || {}; if (g.kode === 'SESI') App.sesiHabis(); j.tidak(new GalatApi(g.kode, g.pesan)); } }); }, function (x) { q.forEach(function (j) { j.tidak(x); }); });
+    API.panggil('batch', { calls: q.map(function (j) { return { action: j.a, payload: j.p }; }) }, { diam: diam, ulang: true }).then(function (h) { q.forEach(function (j, i) { var r = h[i] || {}; if (r.tokenBaru) API.simpanToken(r.tokenBaru); if (r.ok) j.ok(r.data); else { var g = r.error || {}; if (g.kode === 'SESI') App.sesiHabis(); j.tidak(new GalatApi(g.kode, g.pesan)); } }); }, function (x) { q.forEach(function (j) { j.tidak(x); }); });
   },
   isi: function (k, d, gambar) { var l = this.c[k], s = JSON.stringify(d), beda = !l || l.s !== s; this.c[k] = { d: d, s: s, t: Date.now() }; if (/^(app\.awal|hp\.data)\|/.test(k)) tulis('d_' + k.split('|')[0], d); if (gambar && beda) App.segarkan(); },
   basi: function () { this.epoch++; for (var k in this.c) this.c[k].basi = true; },
@@ -117,7 +118,38 @@ var Data = {
 };
 function Q(a, p, baru) { return Data.ambil(a, p, baru); }
 /** Tulis. sesudah = data yang ikut dibaca ulang dalam panggilan yang sama. */
-function T(a, p, sesudah, o) { return API.panggil(a, p, Object.assign({ sesudah: sesudah, lengkap: true }, o)).then(function (r) { Data.basi(); (r.sesudah || []).forEach(function (x, i) { if (x.ok) Data.isi(Data.kunci(sesudah[i][0], sesudah[i][1]), x.data); }); return r.data; }); }
+function T(a, p, sesudah, o) { return API.panggil(a, p, Object.assign({ sesudah: sesudah, lengkap: true }, o)).then(function (r) { Data.basi(); (r.sesudah || []).forEach(function (x, i) { if (x.ok) Data.isi(Data.kunci(sesudah[i][0], sesudah[i][1]), x.data); }); Denyut.susul(); return r.data; }); }
+
+/* ---------- denyut: data baru dari orang lain muncul sendiri ---------- */
+/**
+ * Tiap beberapa detik bertanya ke server "ada yang berubah?" sambil menyebut versi data yang sudah dipunya.
+ * Tidak berubah = jawaban kosong. Berubah = data layar yang sedang dibuka ikut datang di jawaban yang sama.
+ * Berhenti saat aplikasi tidak terlihat, melambat saat ditinggal diam atau saat server lambat, supaya kuota Google hemat.
+ */
+var Denyut = {
+  v: '', sibuk: false, gagal: 0, lama: 0, segar: 0, aktif: Date.now(), tua: false, akhir: 0,
+  jeda: function () { var meja = App.mode === 'meja', diam = Date.now() - this.aktif > 300000; return Math.min(120000, Math.max(diam ? (meja ? 30000 : 60000) : this.tua ? 30000 : meja ? 8000 : 15000, this.lama * 5) * Math.pow(2, Math.min(3, this.gagal))); },
+  jadwal: function (ms) { var self = this; clearTimeout(this._t); this._t = setTimeout(function () { self.cek(); }, ms === undefined ? this.jeda() : ms); },
+  segera: function () { if (!this.sibuk && Date.now() - this.akhir > 2000) this.jadwal(0); },
+  /** Setelah menyimpan: data layar ini yang belum ikut dibaca ulang langsung diminta. */
+  susul: function () { if (this.sibuk) return; this.jadwal(Math.min(1500, this.jeda())); },
+  mulai: function () { this.v = ''; this.gagal = 0; this.segar = Date.now(); this.jadwal(3000); },
+  cek: function () {
+    var self = this, l = LAYAR[App.hal]; if (this.sibuk) return; if (!App.saya || !API.token || !l || l.diam || document.hidden || navigator.onLine === false) return this.jadwal();
+    var hal = App.hal, tok = API.token, ep = Data.epoch, t0 = Date.now(), p = App.perluKini().filter(function (x) { return x[0] !== 'sistem.sehat'; }); if (l.meja && !p.some(function (x) { return x[0] === 'setuju.daftar'; })) p.push(['setuju.daftar', argPt()]);   // angka di menu ikut baru
+    this.sibuk = true;
+    API.panggil('denyut', { v: this.v, audit: hal === 'audit' }, { diam: true, sesudah: p, lengkap: true }).then(function (r) {
+      self.gagal = 0; self.lama = Date.now() - t0; if (tok !== API.token) return; self.segar = Date.now(); if (r.data.sama) return;
+      var h = r.sesudah || []; if (h.some(function (x) { return x.error && x.error.kode === 'SESI'; })) return App.sesiHabis();
+      if (ep !== Data.epoch) return;                                        // baru saja menyimpan sesuatu: jawaban ini sudah lama, tanya lagi nanti
+      Data.basi(); h.forEach(function (x, i) { if (x.ok) Data.isi(Data.kunci(p[i][0], p[i][1]), x.data, true); if (x.tokenBaru) API.simpanToken(x.tokenBaru); });
+      if (!h.some(function (x) { return x.error && /SERVER|SIBUK/.test(x.error.kode); })) self.v = r.data.v; if (App.hal !== hal) App.tarik().catch(function () {});
+    }).catch(function (x) { if (x.kode === 'VALIDASI') { self.tua = true; self.segar = Date.now(); Data.basi(); App.tarik().catch(function () {}); } else self.gagal++; }).then(function () { self.sibuk = false; self.akhir = Date.now(); self.tampil(); App.muatVersiBaru(); self.jadwal(); });
+  },
+  tulisan: function () { var putus = navigator.onLine === false || this.gagal > 1; return '<i' + (putus ? ' class="putus"' : '') + '></i>' + (putus ? 'Menyambung lagi…' : 'Diperbarui otomatis, ' + lokal(this.segar + Jam.selisih, 'WIB').slice(11, 19).replace(/:/g, '.') + ' WIB'); },
+  tampil: function () { var x = $('#denyut'); if (x) x.innerHTML = this.tulisan(); }
+};
+['pointerdown', 'keydown'].forEach(function (n) { document.addEventListener(n, function () { var lama = Date.now() - Denyut.aktif; Denyut.aktif = Date.now(); if (lama > 60000) Denyut.segera(); }, true); });
 
 /* ---------- antrean di HP (IndexedDB) ---------- */
 var Antre = {
@@ -137,6 +169,6 @@ var Antre = {
     });
   }
 };
-window.addEventListener('online', function () { Antre.kirim(); App.segarkan(); }); window.addEventListener('offline', function () { App.segarkan(); });
-setInterval(function () { if (!document.hidden) Antre.kirim(); }, 30000); document.addEventListener('visibilitychange', function () { if (!document.hidden && App.saya) { Antre.kirim(); App.tarik(); } });
+window.addEventListener('online', function () { Antre.kirim(); App.segarkan(); Denyut.segera(); }); window.addEventListener('offline', function () { App.segarkan(); Denyut.tampil(); });
+setInterval(function () { if (!document.hidden) Antre.kirim(); }, 30000); document.addEventListener('visibilitychange', function () { if (!document.hidden && App.saya) { Antre.kirim(); Denyut.segera(); } }); window.addEventListener('focus', function () { Denyut.segera(); });
 function muatSkrip(src) { return muatSkrip[src] = muatSkrip[src] || new Promise(function (ok, tidak) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = function () { delete muatSkrip[src]; tidak(new GalatApi('JARINGAN', 'Peta tidak bisa dimuat. Periksa internet.')); }; document.head.appendChild(s); }); }

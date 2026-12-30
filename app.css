@@ -74,3 +74,7 @@ dialog[open]{animation:naik .22s;display:flex;flex-direction:column}dialog .kepa
 @media print{.sisi,.saring,.kepalahal .btn,.tanpacetak,#toast,#muat{display:none!important}.meja{display:block}body{background:#fff}.kartu{box-shadow:none;padding:0}.utamaisi{padding:0;max-width:none}table{font-size:11px}td,th{padding:4px 5px}@page{size:A4 landscape;margin:12mm}}
 
 @media(min-width:900px){.login{grid-template:minmax(100dvh,auto)/minmax(0,1fr) 500px}.login .panel{margin:0 40px;width:auto;align-self:center}.login .judul{left:48px;top:48px}.login h1{font-size:64px}.login .judul p{font-size:20px}}
+
+.denyut{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--redup);font-variant-numeric:tabular-nums}.denyut i{width:8px;height:8px;border-radius:50%;background:#0B8A5F;flex:none}.denyut i.putus{background:#D99A00}@media print{.denyut{display:none}}
+.pilihreset{display:flex;gap:12px;align-items:flex-start;padding:14px;border:1.5px solid var(--garis);border-radius:14px;cursor:pointer}.pilihreset input{margin-top:4px;flex:none;width:20px;height:20px;min-height:0}.pilihreset:has(input:checked){border-color:var(--merah);background:#FDF3F2}.pilihreset small{display:block;color:var(--redup);font-size:14px;margin-top:2px}
+#toast[popover]{border:0;padding:0;margin:0;background:none;overflow:visible;height:auto;color:inherit}
