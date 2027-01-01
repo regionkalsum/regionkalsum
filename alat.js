@@ -61,14 +61,58 @@ function radar(p, n, tinggi) {
 /* ---------- peta sungguhan (Leaflet + OpenStreetMap), dimuat hanya bila dibuka ---------- */
 function siapPeta() { if (!$('#css-peta')) { var l = document.createElement('link'); l.id = 'css-peta'; l.rel = 'stylesheet'; l.href = 'leaflet.css'; document.head.appendChild(l); } return muatSkrip('leaflet.js'); }
 function buatPeta(el, tengah, zoom) { var m = L.map(el, { attributionControl: true }).setView(tengah, zoom); if (SIMULASI) el.style.background = '#DCE6E0'; L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m); setTimeout(function () { m.invalidateSize(); }, 250); return m; }
+/** Membaca koordinat dari teks biasa atau tautan panjang Google Maps. */
+function bacaKoordinat(t) { var m = /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(t) || /(-?\d{1,2}\.\d+)[,\s]+(-?\d{1,3}\.\d+)/.exec(t); return m && Math.abs(m[1]) <= 90 && Math.abs(m[2]) <= 180 ? { lat: +m[1], lng: +m[2] } : null; }
+/**
+ * Pencarian tempat lewat Nominatim (OpenStreetMap), gratis dan tanpa kunci.
+ * Aturan pakainya: maksimal 1 permintaan per detik, hasil disimpan, dan TIDAK boleh mencari otomatis tiap huruf.
+ * Karena itu pencarian hanya jalan saat tombol Cari atau Enter ditekan. Jangan diganti menjadi autocomplete.
+ */
+var Tempat = {
+  akhir: 0,
+  cari: function (q, dekat) {
+    var self = this, kunci = q.toLowerCase().replace(/\s+/g, ' ') + '|' + (dekat || ''), l = baca('tempat') || [], ada = l.filter(function (x) { return x.k === kunci && Date.now() - x.t < 30 * 86400000; })[0]; if (ada) return Promise.resolve(ada.h);
+    if (SIMULASI) return SIMULASI.tempat(q);
+    if (navigator.onLine === false) return Promise.reject(new GalatApi('JARINGAN', 'Tidak ada sinyal internet. Pencarian butuh internet.'));
+    var tunggu = Math.max(0, this.akhir + 1100 - Date.now()); this.akhir = Date.now() + tunggu;
+    return jeda(tunggu).then(function () {
+      var c = new AbortController(), b = setTimeout(function () { c.abort(); }, 12000);
+      return fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=id&limit=8&accept-language=id&q=' + encodeURIComponent(q) + (dekat ? '&viewbox=' + dekat : ''), { signal: c.signal }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).finally(function () { clearTimeout(b); });
+    }).then(function (d) {
+      var h = d.map(function (x) { var p = String(x.display_name || '').split(', '), n = x.name || p[0], bb = (x.boundingbox || []).map(Number); return { nama: n, ket: p.filter(function (y, i) { return !(i === 0 && y === n) && y !== 'Indonesia' && !/^\d{5}$/.test(y); }).join(', '), lat: +x.lat, lng: +x.lon, kotak: bb.length === 4 ? bb : null }; });
+      if (h.length) tulis('tempat', [{ k: kunci, t: Date.now(), h: h }].concat((baca('tempat') || []).filter(function (x) { return x.k !== kunci; })).slice(0, 40)); return h;
+    }, function () { throw new GalatApi('JARINGAN', 'Pencarian sedang tidak bisa dihubungi. Coba lagi sebentar, atau ketuk langsung di peta.'); });
+  },
+  /** Lokasi yang sudah ada di master data, dicari di HP sendiri tanpa internet. */
+  terdaftar: function (q) { var k = q.toLowerCase().split(/\s+/), l = (App.awal.master || []); if (!l.length && App.mode === 'meja') l = (Data.intip('admin.data', argPt()) || {}).master || []; return l.filter(function (m) { var t = (m.nama + ' ' + (m.ket || '')).toLowerCase(); return m.jenis === 'LOKASI' && m.lat !== null && k.every(function (x) { return t.indexOf(x) >= 0; }); }).slice(0, 4).map(function (m) { return { nama: m.nama, ket: 'Lokasi terdaftar' + (m.ket ? ', ' + m.ket : ''), lat: m.lat, lng: m.lng, daftar: true }; }); }
+};
 function pilihDiPeta(awal, radius) {
   return new Promise(function (ok) {
-    var pos = awal && awal.lat !== null && awal.lat !== undefined && awal.lat !== '' ? { lat: +awal.lat, lng: +awal.lng } : null, hasil = null;
-    dialog({ judul: 'Tandai lokasi', lebar: true, isi: '<p class="redup">Ketuk peta tepat di lokasinya. Bisa juga tempel koordinat dari Google Maps.</p><div class="petabesar"></div><div class="baris"><input name="koor" placeholder="Contoh: -6.2088, 106.8456" value="' + (pos ? pos.lat + ', ' + pos.lng : '') + '"><button type="button" class="btn ikon" data-ini aria-label="Pakai posisi saya">' + ikon('sasaran') + '</button></div>', tombol: [{ teks: 'Batal' }, { teks: 'Pakai titik ini', kelas: 'utama', klik: function (f, tutup) { if (!pos) return toast('Tandai lokasinya dulu.', true); hasil = pos; tutup(); } }],
+    var nama = '', asalNama = null, pos = awal && awal.lat !== null && awal.lat !== undefined && awal.lat !== '' ? { lat: +awal.lat, lng: +awal.lng } : null, hasil = null;
+    dialog({ judul: 'Tandai lokasi', lebar: true, isi: '<div class="caritempat"><div class="baris"><input name="tempat" type="text" enterkeyhint="search" autocomplete="off" aria-label="Cari nama tempat atau alamat" placeholder="Cari nama tempat atau alamat"><button type="button" class="btn utama" data-cari>' + ikon('cari', 'k') + 'Cari</button></div><div class="hasilcari" role="status" hidden></div></div><p class="redup">Pilih dari hasil pencarian, atau ketuk peta tepat di lokasinya.</p><div class="petabesar"></div><div class="baris"><input name="koor" aria-label="Koordinat" placeholder="Koordinat, contoh: -6.2088, 106.8456" value="' + (pos ? pos.lat + ', ' + pos.lng : '') + '"><button type="button" class="btn ikon" data-ini aria-label="Pakai posisi saya">' + ikon('sasaran') + '</button></div>', tombol: [{ teks: 'Batal' }, { teks: 'Pakai titik ini', kelas: 'utama', klik: function (f, tutup) { if (!pos) return toast('Tandai lokasinya dulu.', true); hasil = Object.assign({ nama: nama && jarak(pos, asalNama) < 500 ? nama : '' }, pos); tutup(); } }],
       siap: function (d) {
         var i = $('[name=koor]', d), peta, tanda, ling, set = function (p, pindah) { pos = { lat: +(+p.lat).toFixed(6), lng: +(+p.lng).toFixed(6) }; i.value = pos.lat + ', ' + pos.lng; if (!peta) return; if (tanda) { tanda.setLatLng(pos); ling.setLatLng(pos); } else { tanda = L.circleMarker(pos, { radius: 8, color: '#fff', weight: 3, fillColor: '#1F5FBF', fillOpacity: 1 }).addTo(peta); ling = L.circle(pos, { radius: radius || 50, color: '#00573F' }).addTo(peta); } if (pindah) peta.setView(pos, 17); };
         siapPeta().then(function () { peta = buatPeta($('.petabesar', d), pos || [-6.6, 108.5], pos ? 17 : 6); if (pos) set(pos); peta.on('click', function (ev) { set(ev.latlng); }); }).catch(function (x) { toast(x.message, true); });
-        i.onchange = function () { var m = /(-?\d+\.\d+)[,\s]+(-?\d+\.\d+)/.exec(i.value); if (m) set({ lat: m[1], lng: m[2] }, true); else toast('Format koordinat belum benar.', true); };
+        var kolom = $('[name=tempat]', d), kotak = $('.hasilcari', d), tombol = $('[data-cari]', d), urut = 0;
+        var pilih = function (h) {
+          kotak.hidden = true; kolom.value = h.nama; if (peta) peta.invalidateSize({ animate: false }); var b = h.kotak, luas = b && jarak({ lat: b[0], lng: b[2] }, { lat: b[1], lng: b[3] }) > 1500; nama = h.nama; asalNama = { lat: h.lat, lng: h.lng };
+          if (luas && peta) { peta.fitBounds([[b[0], b[2]], [b[1], b[3]]], { maxZoom: 16 }); nama = ''; return toast('Areanya luas. Ketuk titik tepatnya di peta.'); }
+          set(h, true); toast(h.daftar ? 'Titik ditandai.' : 'Titik ditandai. Kalau kurang pas, ketuk posisi yang benar di peta.');
+        };
+        var tampil = function (l, pesan) {
+          var gm = '<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(kolom.value.trim()) + '">Cari di Google Maps</a>, lalu salin koordinatnya ke sini.';
+          kotak.hidden = false; kotak.innerHTML = l.map(function (h, n) { return '<button type="button" data-n="' + n + '">' + ikon(h.daftar ? 'bendera' : 'lokasi') + '<span class="isi"><b>' + e(h.nama) + '</b><small>' + e(h.ket) + '</small></span></button>'; }).join('') + (pesan ? '<p>' + pesan + '</p>' : '<p class="kecil">Hasil dari © OpenStreetMap. Tidak ada yang cocok? ' + gm + '</p>').replace('{gm}', gm);
+          if (peta) peta.invalidateSize({ animate: false }); $$('button', kotak).forEach(function (b) { b.onclick = function () { pilih(l[+b.dataset.n]); }; });
+        };
+        var cari = function () {
+          var q = kolom.value.trim(), k = bacaKoordinat(q), no = ++urut; if (k) { kotak.hidden = true; return set(k, true); } if (q.length < 3) return toast('Tulis minimal 3 huruf.', true);
+          var ku = Tempat.terdaftar(q), c = peta && peta.getZoom() >= 9 && peta.getCenter(), bl = function (x) { return Math.round(x * 2) / 2; }; tampil(ku, 'Mencari…'); tombol.disabled = true;
+          Tempat.cari(q, c ? [bl(c.lng) - 1, bl(c.lat) + 1, bl(c.lng) + 1, bl(c.lat) - 1].join(',') : '').then(function (h) { if (no !== urut || !d.open) return; h = ku.concat(h.filter(function (x) { return !ku.some(function (y) { return y.nama === x.nama && jarak(x, y) < 300; }); })); tampil(h, h.length ? '' : '<b>Tempat tidak ditemukan.</b> Coba nama jalan, gedung terdekat, atau tambahkan nama kota. Bisa juga {gm}'); }, function (x) { if (no === urut && d.open) tampil(ku, e(x.message)); }).then(function () { if (no === urut) tombol.disabled = false; });
+        };
+        tombol.onclick = cari; kolom.onkeydown = function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); if (!tombol.disabled) cari(); } };
+        kolom.oninput = function () { urut++; tombol.disabled = false; var q = kolom.value.trim(), ku = q.length > 1 ? Tempat.terdaftar(q) : []; if (ku.length) tampil(ku, 'Tekan Cari untuk mencari tempat lain.'); else kotak.hidden = true; };
+        i.onchange = function () { var m = bacaKoordinat(i.value); if (m) set(m, true); else if (/[a-z]{3}/i.test(i.value)) { kolom.value = i.value; i.value = pos ? pos.lat + ', ' + pos.lng : ''; cari(); } else if (i.value.trim()) toast('Koordinat belum benar. Contoh: -6.2088, 106.8456', true); };
+        i.onkeydown = function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); i.blur(); } };
         $('[data-ini]', d).onclick = function () { Gps.mulai(function () { if (Gps.pos) { set(Gps.pos, true); Gps.henti(); } else if (Gps.galat) toast(Gps.galat === 'izin' ? 'Izinkan akses lokasi dulu.' : Gps.galat, true); }); };
       }, selesai: function () { Gps.henti(); ok(hasil); } });
   });
